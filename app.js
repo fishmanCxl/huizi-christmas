@@ -22,6 +22,8 @@
   let drag;
   let suppressPetClick = false;
   let tiltEnabled = false;
+  let announceTilt = true;
+  let experienceStarted = false;
   let reference, latestReading, tiltFrame = 0, readingTimeout = 0;
   const tiltOffset = { x: 0, y: 0 };
 
@@ -55,7 +57,7 @@
         up: [-sa*cb, ca*cb, sb] };
       clearTimeout(readingTimeout);
       tilt.setAttribute('aria-pressed', 'true');
-      mood.textContent = '轻轻倾斜手机，看看慧子的反应';
+      reportTilt('轻轻倾斜手机，看看慧子的反应');
     }
     const nx = ca*sg + sa*sb*cg, ny = sa*sg - ca*sb*cg, nz = cb*cg;
     const project = axis => nx*axis[0] + ny*axis[1] + nz*axis[2];
@@ -93,33 +95,61 @@
     tilt.setAttribute('aria-pressed', 'false');
     tilt.title = '开启体感视差';
     syncTiltSensor();
-    mood.textContent = message;
+    reportTilt(message);
   }
 
-  tilt.addEventListener('click', async () => {
-    if (tiltEnabled) return stopTilt('体感已关闭，可以拖动雪景');
-    if (reduced.matches) { mood.textContent = '系统已开启「减少动态效果」，体感已暂停'; return; }
-    if (!window.isSecureContext) { mood.textContent = '请通过 HTTPS 打开网页，再开启体感'; return; }
+  function reportTilt(message) {
+    if (announceTilt) mood.textContent = message;
+  }
+
+  async function enableTilt() {
+    if (reduced.matches) return reportTilt('系统已开启「减少动态效果」，体感已暂停');
+    if (!window.isSecureContext) return reportTilt('请通过 HTTPS 打开网页，再开启体感');
     const sensor = window.DeviceOrientationEvent;
-    if (!sensor) { mood.textContent = '当前浏览器不支持体感，可以拖动雪景'; return; }
+    if (!sensor) return reportTilt('当前浏览器不支持体感，可以拖动雪景');
     tilt.disabled = true;
     try {
       // Safari requires this request to originate directly from the user's tap.
       if (typeof sensor.requestPermission === 'function' && await sensor.requestPermission() !== 'granted') {
-        mood.textContent = '未获得动作与方向权限，可以拖动雪景';
-        return;
+        return reportTilt('未获得动作与方向权限，可以拖动雪景');
       }
     } catch {
-      mood.textContent = '无法读取手机方向，可以拖动雪景';
-      return;
+      return reportTilt('无法读取手机方向，可以拖动雪景');
     } finally {
       tilt.disabled = false;
     }
     if (reduced.matches) return;
     tiltEnabled = true;
     tilt.title = '关闭体感视差';
-    mood.textContent = '请以舒服的姿势握住手机，正在连接体感…';
+    reportTilt('请以舒服的姿势握住手机，正在连接体感…');
     syncTiltSensor();
+  }
+
+  const firstEvents = ['pointerup', 'touchend', 'keydown', 'click'];
+  const firstHint = mood.textContent;
+  function startOnInteraction(e) {
+    if (experienceStarted || !e.isTrusted) return false;
+    if (e.type === 'keydown' && (e.repeat || !['Enter', ' '].includes(e.key))) return false;
+    if (e.type === 'pointerup' && (!e.isPrimary || e.button !== 0)) return false;
+    if (e.type === 'touchend' && e.touches.length) return false;
+    // A switch's own click handles its first activation, including keyboard clicks.
+    if (e.type !== 'click' && (sound.contains(e.target) || tilt.contains(e.target))) return false;
+    experienceStarted = true;
+    firstEvents.forEach(name => document.removeEventListener(name, startOnInteraction));
+    if (mood.textContent === firstHint) mood.textContent = '轻点慧子，拖动雪景';
+    announceTilt = tilt.contains(e.target);
+    // Both APIs need the same live gesture. Start audio before the permission prompt.
+    void effects.setSoundEnabled(true);
+    void enableTilt();
+    return true;
+  }
+  firstEvents.forEach(name => document.addEventListener(name, startOnInteraction));
+
+  tilt.addEventListener('click', e => {
+    if (startOnInteraction(e)) return;
+    announceTilt = true;
+    if (tiltEnabled) stopTilt('体感已关闭，可以拖动雪景');
+    else void enableTilt();
   });
   document.addEventListener('visibilitychange', () => { if (tiltEnabled) syncTiltSensor(); });
 
@@ -221,8 +251,10 @@
   document.querySelectorAll('[data-action]').forEach(button => {
     button.addEventListener('click', () => interact(button.dataset.action));
   });
-  sound.addEventListener('click', () => {
-    const enabled = effects.toggleSound();
+  sound.addEventListener('click', e => {
+    if (!startOnInteraction(e)) void effects.toggleSound();
+  });
+  window.addEventListener('winter-soundchange', ({ detail: enabled }) => {
     sound.setAttribute('aria-pressed', String(enabled));
     sound.title = enabled ? '暂停《铃儿响叮当》' : '播放《铃儿响叮当》';
   });

@@ -12,7 +12,8 @@
   const particles = [], rockets = [], embers = [], snow = [];
   const halos = new Map();
   let width = 0, height = 0, frame = 0, last = 0, bounds, face, radius = 0;
-  let audio, music, sound = false;
+  let audio, master, wanted = false, sound = false, cancelSoundRequest;
+  let musicTimer = 0, nextNote = 0, noteIndex = 0;
 
   function resize() {
     if (!ctx) return;
@@ -235,83 +236,101 @@
     if (ctx && !frame && !document.hidden) frame = requestAnimationFrame(tick);
   }
 
-  function tone(hz, delay, volume = .055) {
-    if (!sound || document.hidden || audio?.state !== 'running') return;
-    const at = audio.currentTime + delay;
-    const oscillator = audio.createOscillator(), gain = audio.createGain();
-    oscillator.type = 'sine';
-    oscillator.frequency.value = hz;
-    gain.gain.setValueAtTime(.0001, at);
-    gain.gain.exponentialRampToValueAtTime(volume, at + .012);
-    gain.gain.exponentialRampToValueAtTime(.0001, at + 1.25);
-    oscillator.connect(gain).connect(audio.destination);
-    oscillator.start(at);
-    oscillator.stop(at + 1.3);
-    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-  }
+  // The reference site's bell arrangement. Scores use MIDI pitch and quarter-note beats.
+  const melody = [
+    [76,1],[76,1],[76,2],[76,1],[76,1],[76,2],
+    [76,1],[79,1],[72,1.5],[74,.5],[76,4],
+    [77,1],[77,1],[77,1.5],[77,.5],[77,1],[76,1],[76,1],[76,.5],[76,.5],
+    [76,1],[74,1],[74,1],[76,1],[74,2],[79,2]
+  ];
 
-  function makeChorus() {
-    const C = 523.25, D = 587.33, E = 659.25, F = 698.46, G = 783.99;
-    // Jingle Bells, in C. Each pair is a pitch and its duration in quarter-note beats.
-    const bells = [[E,1],[E,1],[E,2]];
-    const phrase = [bells, bells, [[E,1],[G,1],[C,1],[D,1]], [[E,4]],
-      [[F,1],[F,1],[F,1],[F,1]], [[F,1],[E,1],[E,1],[E,.5],[E,.5]]];
-    const score = [...phrase, [[E,1],[D,1],[D,1],[E,1]], [[D,2],[G,2]],
-      ...phrase, [[G,1],[G,1],[F,1],[D,1]], [[C,4]]];
-    const roots = [C,C,C,C,F,C,G,G,C,C,C,C,F,C,G,C];
-    const rate = 22050, beat = 60 / 132;
-    const buffer = audio.createBuffer(1, Math.round(score.length * 4 * beat * rate), rate);
-    const channel = buffer.getChannelData(0), samples = new Map();
-
-    function ring(pitch, atBeat, volume) {
-      if (!samples.has(pitch)) {
-        const wave = new Float32Array(Math.round(rate * 1.18));
-        for (let i = 0; i < wave.length; i++) {
-          const t = i / rate, phase = 2 * Math.PI * pitch * t;
-          const attack = Math.min(1, t / .008), release = Math.min(1, (wave.length-1-i) / (rate*.035));
-          const overtones = .34*Math.sin(2*phase) + .18*Math.sin(3.012*phase) + .07*Math.sin(4.18*phase);
-          wave[i] = attack * release * Math.exp(-4*t) * (Math.sin(phase) + Math.exp(-5.5*t)*overtones);
-        }
-        samples.set(pitch, wave);
-      }
-      const wave = samples.get(pitch), offset = Math.round(atBeat * beat * rate);
-      const n = Math.min(wave.length, channel.length - offset);
-      for (let i = 0; i < n; i++) channel[offset+i] += volume * wave[i];
-    }
-    score.forEach((bar, i) => {
-      let start = i * 4;
-      ring(roots[i]/4, start, .026);
-      ring(roots[i]*1.5/4, start+2, .019);
-      for (const [note, beats] of bar) { ring(note, start, .117); start += beats; }
+  function bell(note, time, volume = .13) {
+    const hz = 440 * 2 ** ((note - 69) / 12);
+    [1, 2.756].forEach((partial, index) => {
+      const oscillator = audio.createOscillator(), envelope = audio.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.value = hz * partial;
+      envelope.gain.setValueAtTime(.0001, time);
+      envelope.gain.exponentialRampToValueAtTime(volume / (index * 4 + 1), time + .008);
+      envelope.gain.exponentialRampToValueAtTime(.0001, time + 1.8);
+      oscillator.connect(envelope).connect(master);
+      oscillator.start(time);
+      oscillator.stop(time + 1.9);
+      oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
     });
-    const source = audio.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    source.connect(audio.destination);
-    source.start();
-    return source;
   }
 
-  function syncSound() {
-    if (!audio) return;
-    // Suspend freezes the playhead. The same loop resumes without a new source or timer.
-    (sound && !document.hidden ? audio.resume() : audio.suspend()).catch(() => {});
+  function scheduleNotes() {
+    if (!sound || document.hidden || audio.state !== 'running') return;
+    nextNote = Math.max(nextNote, audio.currentTime);
+    while (nextNote < audio.currentTime + .35) {
+      const [note, beats] = melody[noteIndex % melody.length];
+      bell(note, nextNote);
+      if (noteIndex % 4 === 0) bell(48 + Math.floor(noteIndex / 8) % 3 * 5, nextNote, .06);
+      nextNote += beats * .34;
+      if (++noteIndex % melody.length === 0) nextNote += 1.4;
+    }
   }
 
-  function toggleSound() {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) return false;
-    try { audio ||= new Audio(); music ||= makeChorus(); } catch { return false; }
-    sound = !sound;
-    syncSound();
+  function reflectSound() {
+    const running = wanted && !document.hidden && audio?.state === 'running';
+    if (running === sound) return;
+    sound = running;
+    master.gain.setTargetAtTime(sound ? .45 : 0, audio.currentTime, .15);
+    if (sound) {
+      nextNote = Math.max(nextNote, audio.currentTime + .05);
+      scheduleNotes();
+      musicTimer = setInterval(scheduleNotes, 150);
+    } else {
+      clearInterval(musicTimer);
+    }
+    window.dispatchEvent(new CustomEvent('winter-soundchange', { detail:sound }));
+  }
+
+  async function syncSound() {
+    // Browsers can hold a resume promise pending until a later user gesture.
+    cancelSoundRequest?.();
+    let cancel;
+    const superseded = new Promise(resolve => { cancel = resolve; });
+    cancelSoundRequest = cancel;
+    try {
+      if (wanted && !document.hidden) {
+        if (!audio) {
+          const Audio = window.AudioContext || window.webkitAudioContext;
+          audio = new Audio();
+          master = audio.createGain();
+          master.gain.value = 0;
+          master.connect(audio.destination);
+          audio.onstatechange = reflectSound;
+        }
+        // This call must reach the browser during the originating user gesture.
+        await Promise.race([audio.resume(), superseded]);
+      } else if (audio) {
+        reflectSound();
+        await Promise.race([audio.suspend(), superseded]);
+      }
+    } catch {
+      if (cancelSoundRequest === cancel && !document.hidden) wanted = false;
+    }
+    if (cancelSoundRequest === cancel) {
+      cancelSoundRequest = undefined;
+      reflectSound();
+    }
     return sound;
+  }
+
+  function setSoundEnabled(value) {
+    wanted = Boolean(value);
+    return syncSound();
   }
 
   function burst(kind, x = width / 2, y = height / 2) {
     if (document.hidden) return;
     const magic = kind === 'magic', feed = kind === 'feed';
-    const chord = magic ? [523,659,784,1047] : feed ? [587,740] : [659,880];
-    chord.forEach((n, i) => tone(n, i * .105));
+    if (sound && audio.state === 'running') {
+      const chord = magic ? [72,76,79,84] : feed ? [74,78] : [76,81];
+      chord.forEach((note, i) => bell(note, audio.currentTime + i * .105, .12));
+    }
     if (!ctx) return;
     if (magic && !motion.matches) {
       rockets.length = 0;
@@ -348,7 +367,7 @@
     start();
   }
 
-  window.winterEffects = { burst, toggleSound, isSoundOn: () => sound };
+  window.winterEffects = { burst, setSoundEnabled, toggleSound: () => setSoundEnabled(!wanted), isSoundOn: () => sound };
   window.addEventListener('resize', resize);
   window.addEventListener('scroll', measureBounds, { passive: true });
   if (scene && window.ResizeObserver) new ResizeObserver(measureScene).observe(scene);
