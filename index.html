@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08162e">
+  <meta name="description" content="走进慧子的立体圣诞雪景，摸摸小狐狸，喂一块姜饼，一起看烟花。">
+  <title>慧子的圣诞夜 · Holly &amp; Paws</title>
+  <link rel="icon" href="./assets/heart-3d.webp" type="image/webp">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./assets/gsap.min.js"></script>
+  <script defer src="./pet-depth.js"></script>
+  <script defer src="./effects.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <main id="scene" aria-label="慧子的圣诞雪景">
+    <picture id="scenery" class="scenery" aria-hidden="true">
+      <source media="(orientation: landscape)" srcset="./assets/snow-wide.webp">
+      <img src="./assets/snow-portrait.webp" alt="" fetchpriority="high" draggable="false">
+    </picture>
+    <div class="atmosphere" aria-hidden="true"></div>
+    <div id="sky-glow" class="sky-glow" aria-hidden="true"></div>
+
+    <header class="header">
+      <div class="signature">
+        <svg class="signature-star" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="m24 2 3.8 15.6L40 9l-8.6 12.2L46 24l-15.2 3.7L39 40l-12-8.6L24 46l-3.4-15.1L8 39l8.6-12L2 24l15.1-3.5L9 8l12.3 8.5z" fill="currentColor"/>
+          <circle cx="24" cy="24" r="3" fill="#a26937"/>
+        </svg>
+        <div>
+          <h1>慧子的圣诞夜</h1>
+          <span class="brand" lang="en">Holly &amp; Paws</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="tilt" type="button" aria-label="体感视差" aria-pressed="false" title="开启体感视差">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="7.5" y="3" width="9" height="17" rx="2" transform="rotate(16 12 12)"/>
+            <path d="m10 16.8 1.5.4M3.2 6.4a10 10 0 0 0-1 7.5m18.5 3.7a10 10 0 0 0 1-7.5"/>
+          </svg>
+          体感
+        </button>
+        <button id="sound" type="button" aria-label="圣诞音乐《铃儿响叮当》" aria-pressed="false" title="播放《铃儿响叮当》">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m4 9 4 0 5-4v14l-5-4H4z"/>
+            <g class="mute-mark"><path d="m17 10 4 4m0-4-4 4"/></g>
+            <g class="sound-waves"><path d="M16 8q4 4 0 8m2-11q7 7 0 14"/></g>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="pet-place">
+      <div id="pet-plane">
+        <span id="shadow" class="shadow" aria-hidden="true"></span>
+        <button id="fox" type="button" aria-label="摸摸小狐狸慧子">
+          <span class="breathing">
+            <span class="pet-body" id="pet-body">
+              <img id="fox-art" src="./assets/fox-3d.webp" alt="" width="818" height="850" draggable="false" fetchpriority="high">
+              <canvas id="portrait" aria-hidden="true"></canvas>
+            </span>
+          </span>
+        </button>
+        <div class="bubble" id="bubble" aria-hidden="true"><span id="bubble-text">摸摸我？</span></div>
+      </div>
+    </div>
+    <img id="presents" class="presents" src="./assets/presents.webp" alt="" draggable="false">
+    <img id="treat" class="treat" src="./assets/cookie-3d.webp" alt="" draggable="false">
+    <canvas id="fx" aria-hidden="true"></canvas>
+
+    <div class="controls">
+      <p id="mood" role="status" aria-live="polite" aria-atomic="true">轻点慧子，拖动雪景</p>
+      <div class="dock" role="group" aria-label="和慧子互动">
+        <button type="button" data-action="pet">
+          <img src="./assets/heart-3d.webp" alt="" width="46" height="46">
+          <span>摸摸慧子</span>
+        </button>
+        <button type="button" data-action="feed">
+          <img src="./assets/cookie-3d.webp" alt="" width="46" height="46">
+          <span>喂姜饼</span>
+        </button>
+        <button type="button" data-action="magic">
+          <img src="./assets/sparkler-3d.webp" alt="" width="46" height="46">
+          <span>放烟花</span>
+        </button>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
