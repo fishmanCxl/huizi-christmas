@@ -141,6 +141,7 @@
     // Both APIs need the same live gesture. Start audio before the permission prompt.
     void effects.setSoundEnabled(true);
     void enableTilt();
+    effects.welcome(true);
     return true;
   }
   firstEvents.forEach(name => document.addEventListener(name, startOnInteraction));

@@ -11,6 +11,8 @@
   const pick = items => items[Math.floor(Math.random() * items.length)];
   const particles = [], rockets = [], embers = [], snow = [];
   const halos = new Map();
+  const snowflake = new Image();
+  snowflake.src = './assets/snowflake.webp';
   let width = 0, height = 0, frame = 0, last = 0, bounds, face, radius = 0;
   let audio, master, wanted = false, sound = false, cancelSoundRequest;
   let musicTimer = 0, nextNote = 0, noteIndex = 0;
@@ -43,8 +45,22 @@
     for (let i = 0; i < count; i++) {
       const near = i % 4 === 0;
       snow.push({ x: Math.random(), y: Math.random(), near, phase: rand(0, 6),
-        r: near ? rand(1.5, 2.4) : rand(.55, 1.15), speed: near ? rand(21, 32) : rand(6, 14),
-        glint: near && i % 12 === 0 });
+        r: near ? rand(5, 11) : rand(.55, 1.15), speed: near ? rand(23, 37) : rand(6, 14),
+        turn: rand(-.7, .7) });
+    }
+  }
+
+  function overFace(x, y) {
+    return face && ((x - face.x) / face.rx) ** 2 + ((y - face.y) / face.ry) ** 2 < 1;
+  }
+
+  function drawFlake(radius) {
+    if (snowflake.naturalWidth) {
+      ctx.drawImage(snowflake, -radius, -radius, radius * 2, radius * 2);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * .26, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -59,22 +75,20 @@
       f.y = (f.y + f.speed * dt / Math.max(1, bounds.height)) % 1;
       const x = bounds.left + bounds.width * f.x + Math.sin(time * .48 + f.phase) * (f.near ? 15 : 5);
       const y = bounds.top + bounds.height * f.y;
-      if (face && ((x - face.x) / face.rx) ** 2 + ((y - face.y) / face.ry) ** 2 < 1) continue;
+      if (overFace(x, y)) continue;
       const twinkle = .5 + .5 * Math.sin(time * 1.65 + f.phase);
       ctx.globalAlpha = f.near ? .42 + .2 * twinkle : .29 + .14 * twinkle;
       ctx.fillStyle = f.near ? '#e1faff' : '#9ccded';
-      ctx.beginPath();
-      ctx.arc(x, y, f.r, 0, Math.PI * 2);
-      ctx.fill();
-      if (f.glint && twinkle > .83) {
-        const size = f.r * 2.4;
-        ctx.strokeStyle = '#edffff';
-        ctx.lineWidth = .8;
-        ctx.globalAlpha = (twinkle - .83) * 3;
+      if (f.near) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(f.phase + time * f.turn);
+        drawFlake(f.r);
+        ctx.restore();
+      } else {
         ctx.beginPath();
-        ctx.moveTo(x - size, y); ctx.lineTo(x + size, y);
-        ctx.moveTo(x, y - size); ctx.lineTo(x, y + size);
-        ctx.stroke();
+        ctx.arc(x, y, f.r, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     ctx.restore();
@@ -86,6 +100,8 @@
 
   function mark(p) {
     const r = p.size;
+    if (p.shape === 'flake') return drawFlake(r);
+    if (p.shape === 'light') return glow(0, 0, r * 2, p.color);
     ctx.beginPath();
     if (p.shape === 'heart') {
       ctx.moveTo(0, r);
@@ -194,6 +210,7 @@
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.age += dt;
+      if (p.age < 0) continue;
       if (p.age >= p.life) { particles.splice(i, 1); continue; }
       const progress = p.age / p.life;
       p.vx *= Math.exp(-dt * 1.1);
@@ -202,6 +219,7 @@
       p.vy += p.gravity * dt;
       p.angle += p.turn * dt;
       ctx.globalAlpha = Math.min(1, (1 - progress) * 2);
+      if (p.welcome && overFace(p.x, p.y)) ctx.globalAlpha *= .18;
       ctx.fillStyle = p.color;
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -234,6 +252,37 @@
 
   function start() {
     if (ctx && !frame && !document.hidden) frame = requestAnimationFrame(tick);
+  }
+
+  let lastWelcome = -Infinity;
+  function welcome(interactive = false) {
+    if (!ctx || !width || !height || motion.matches || document.hidden) return;
+    const now = performance.now();
+    if (now - lastWelcome < 850) return;
+    lastWelcome = now;
+    const unit = Math.min(width, height);
+    const groups = [
+      [.06, .78, -.98, .04], [.94, .76, -2.18, .12],
+      [.14, .47, -.75, .42], [.86, .43, -2.4, .53],
+      [.1, .23, .12, .78], [.9, .22, 3.1, .92],
+    ];
+    const count = interactive ? 24 : 19;
+    for (const [x, y, direction, delay] of groups) {
+      for (let i = 0; i < count; i++) {
+        const shape = i % 5 === 0 ? 'flake' : i % 3 === 0 ? 'light' : 'star';
+        const angle = direction + rand(-.82, .82);
+        const speed = unit * rand(.31, .93);
+        const color = shape === 'flake' ? ivory : pick([gold, gold, ivory, ice, berry]);
+        const size = shape === 'flake' ? rand(6, 16) : shape === 'light' ? rand(6, 15) : rand(2, 6);
+        const p = particle(shape, x * width + rand(-9, 9), y * height + rand(-12, 12),
+          Math.cos(angle) * speed, Math.sin(angle) * speed, color, size, rand(.95, 1.7), unit * .21);
+        p.age = -delay - rand(0, .23);
+        p.welcome = true;
+        particles.push(p);
+      }
+    }
+    if (particles.length > 300) particles.splice(0, particles.length - 300);
+    start();
   }
 
   // The reference site's bell arrangement. Scores use MIDI pitch and quarter-note beats.
@@ -367,7 +416,7 @@
     start();
   }
 
-  window.winterEffects = { burst, setSoundEnabled, toggleSound: () => setSoundEnabled(!wanted), isSoundOn: () => sound };
+  window.winterEffects = { burst, welcome, setSoundEnabled, toggleSound: () => setSoundEnabled(!wanted), isSoundOn: () => sound };
   window.addEventListener('resize', resize);
   window.addEventListener('scroll', measureBounds, { passive: true });
   if (scene && window.ResizeObserver) new ResizeObserver(measureScene).observe(scene);
@@ -379,4 +428,6 @@
     syncSound();
   });
   resize();
+  if (document.readyState === 'complete') welcome();
+  else window.addEventListener('load', () => welcome(), { once: true });
 })();
